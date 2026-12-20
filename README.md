@@ -30,7 +30,7 @@ we PRUNE the database by removing all the markets that have end_date BEFORE now.
 For both insert actions, we embed the title and the description of the market in order to create a vector representation of the semantic meaning, for future similarity search against the tweets
 
 ### 2. Fetching the tweets
-Then in the main function what we do is fetch the tweets that got tweeted within the last 2 hour time frame. We use the function get_tweets(hours_ago:number) from helpers/x.py. In this module we use the twitterapi.io which allows us to get tweets from specific profiles in the time frame specified. Then we save them in the tweets table, with the column is_processed being 0, signaling that the tweets haven't been used in order to find  correlated markets. 
+Then in the main function what we do is fetch the tweets that got tweeted within the last 2 hour time frame. We use the function get_tweets(hours_ago:number) from helpers/x.py. To fetch posts for the configured profiles, set `ALPHA_BLIPBIRD_API_KEY` in the bot environment. This opts into paid Blipbird search on each polling cycle, one paginated query per account. It takes precedence over `X_API_KEY`, which only targets the discontinued TwitterAPI.io service. Unset both to skip X requests. Then we save them in the tweets table, with the column is_processed being 0, signaling that the tweets haven't been used in order to find  correlated markets.
 
 ### 3. Correlating markets and tweets
 For this step we have defined the module helpers/correlation_engine.py. This module contains the run_correlation_engine function. This function goes through the tweets table and finds the tweets with is_processed = 0 and then get all the active markets from the markets table. 

@@ -7,7 +7,6 @@ from typing import List, Dict, Any
 load_dotenv() 
 
 # Configuration
-API_KEY = os.getenv("X_API_KEY")  # TODO Replace with your TwitterAPI.io API key. You can find it in https://twitterapi.io/dashboard.
 TARGET_ACCOUNTS = [
     "unusual_whales", 
     "WatcherGuru", 
@@ -31,11 +30,13 @@ def get_tweets(hours_ago: int = 2) -> List[Dict[str, Any]]:
     """
     Fetches recent tweets from a predefined list of target accounts.
     """
-    API_KEY = os.getenv("X_API_KEY")
-    if not API_KEY:
-        print("Warning: X_API_KEY not found. Cannot fetch tweets.")
+    blipbird_key = os.getenv("ALPHA_BLIPBIRD_API_KEY", "").strip()
+    api_key = blipbird_key or os.getenv("X_API_KEY")
+    if not api_key:
+        print("No X search credentials configured.")
         return []
-    
+    host = "https://api.blipbird.com" if blipbird_key else "https://api.twitterapi.io"
+
     until_time = datetime.now(timezone.utc)
     since_time = until_time - timedelta(hours=hours_ago)
     since_str = since_time.strftime("%Y-%m-%d_%H:%M:%S_UTC")
@@ -46,23 +47,37 @@ def get_tweets(hours_ago: int = 2) -> List[Dict[str, Any]]:
     for target_account in TARGET_ACCOUNTS:
         print(f"Checking for tweets from @{target_account}...")
         query = f"from:{target_account} since:{since_str} until:{until_str} include:nativeretweets"
-        url = "https://api.twitterapi.io/twitter/tweet/advanced_search"
-        headers = {"X-API-Key": API_KEY}
+        url = f"{host}/twitter/tweet/advanced_search"
+        headers = {"X-API-Key": api_key}
         params = {"query": query, "queryType": "Latest"}
         
+        seen_cursors = set()
         next_cursor = None
         while True:
             if next_cursor:
                 params["cursor"] = next_cursor
             try:
-                response = requests.get(url, headers=headers, params=params)
-                response.raise_for_status()
+                response = requests.get(
+                    url, headers=headers, params=params.copy(), timeout=30, allow_redirects=False
+                )
+                if response.status_code in (401, 403, 410, 429):
+                    print(f"Search stopped (HTTP {response.status_code}). Check the provider and quota.")
+                    return all_tweets
+                if response.status_code != 200:
+                    print(f"Search failed for @{target_account} (HTTP {response.status_code})")
+                    break
                 data = response.json()
+                if not isinstance(data, dict) or not isinstance(data.get("tweets"), list):
+                    print(f"Invalid search response for @{target_account}")
+                    break
                 tweets_page = data.get("tweets", [])
                 if tweets_page:
                     all_tweets.extend(tweets_page)
                 if data.get("has_next_page") and data.get("next_cursor"):
-                    next_cursor = data.get("next_cursor")
+                    next_cursor = data["next_cursor"]
+                    if not isinstance(next_cursor, str) or next_cursor in seen_cursors:
+                        break
+                    seen_cursors.add(next_cursor)
                 else:
                     break
             except requests.exceptions.RequestException as e:
